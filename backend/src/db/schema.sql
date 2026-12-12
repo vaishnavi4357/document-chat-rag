@@ -43,7 +43,10 @@ CREATE TABLE IF NOT EXISTS chunks (
   chunk_index INT NOT NULL,
   page_number INT,
   content TEXT NOT NULL,
-  embedding vector(1536) NOT NULL,
+  -- 768 matches GEMINI_EMBEDDING_DIMENSIONS (gemini-embedding-001's
+  -- recommended truncated output size). If you change that env var, this
+  -- column (and any already-ingested chunks) must be recreated to match.
+  embedding vector(768) NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

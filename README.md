@@ -6,7 +6,7 @@ which document/page it came from.
 
 Stack (as specified in the brief): **TypeScript throughout** — Next.js +
 Tailwind CSS frontend, Express backend. Everything else (Postgres + pgvector,
-OpenAI, JWT auth) was my choice.
+Google Gemini, JWT auth) was my choice.
 
 ## Contents
 
@@ -20,10 +20,13 @@ OpenAI, JWT auth) was my choice.
 
 ## Quick start
 
+Get a **free** Gemini API key from https://aistudio.google.com/api-keys (no
+billing required for the free tier used by default here).
+
 **One command, everything included (Postgres + backend + frontend):**
 
 ```bash
-cp .env.example .env            # then put a real OPENAI_API_KEY in .env
+cp .env.example .env            # then put a real GEMINI_API_KEY in .env
 docker compose up --build
 ```
 
@@ -44,7 +47,7 @@ docker run -d --name doc-ai-postgres -p 5432:5432 \
 
 # 2. Backend
 cd backend
-cp .env.example .env   # fill in OPENAI_API_KEY and JWT_SECRET
+cp .env.example .env   # fill in GEMINI_API_KEY and JWT_SECRET
 npm install
 npm run migrate        # applies src/db/schema.sql
 npm run dev             # http://localhost:4000
@@ -79,9 +82,9 @@ Express API (TS)
    |-- /api/chat       ask a question, list conversations
    v
 Postgres + pgvector
-   users, documents, chunks (with embedding vector(1536)), conversations, messages
+   users, documents, chunks (with embedding vector(768)), conversations, messages
    v
-OpenAI API (embeddings + chat completions)
+Gemini API (gemini-embedding-001 + gemini-4-hydrogen)
 ```
 
 **Ingestion pipeline** (`backend/src/services/documentService.ts`):
@@ -99,18 +102,20 @@ OpenAI API (embeddings + chat completions)
 4. Each page's text is split into ~1000-character chunks with ~150-character
    overlap (`chunking.ts`); chunks never cross a page boundary, so every
    chunk keeps an accurate page number for citations.
-5. Chunks are embedded in batches via OpenAI (`text-embedding-3-small`) and
-   inserted into `chunks.embedding` (`vector(1536)`, pgvector).
+5. Chunks are embedded in batches via Gemini (`gemini-embedding-001`, output
+   truncated to 768 dimensions, `taskType: RETRIEVAL_DOCUMENT`) and inserted
+   into `chunks.embedding` (`vector(768)`, pgvector).
 
 **Chat / retrieval** (`backend/src/services/chatService.ts`):
 
-1. The question is embedded and compared against the user's chunks with
-   pgvector cosine distance (`embedding <=> $1::vector`), scoped to
-   `user_id` and `status = 'ready'` documents, top 8 matches.
-2. Matches are numbered `[1]..[n]` and passed to the chat model with a system
-   prompt that **forbids outside knowledge**, requires every claim to carry a
-   `[n]` citation, and instructs the model to say it doesn't know rather than
-   guess. Temperature is `0`.
+1. The question is embedded (`taskType: RETRIEVAL_QUERY`, the matching
+   asymmetric counterpart to how chunks were embedded) and compared against
+   the user's chunks with pgvector cosine distance (`embedding <=> $1::vector`),
+   scoped to `user_id` and `status = 'ready'` documents, top 8 matches.
+2. Matches are numbered `[1]..[n]` and passed to `gemini-4-hydrogen` with a
+   system prompt that **forbids outside knowledge**, requires every claim to
+   carry a `[n]` citation, and instructs the model to say it doesn't know
+   rather than guess. Temperature is `0`.
 3. The answer is scanned for which `[n]` markers were actually used; only
    those sources are returned to the frontend as structured citations
    (document title, page number, a snippet) so the UI can show exactly where
@@ -132,7 +137,7 @@ user's id (never by a client-supplied id alone). There's no admin/shared view.
 
 ## Deploying it
 
-I didn't deploy this to a public URL myself — that would need an OpenAI key
+I didn't deploy this to a public URL myself — that would need a Gemini key
 and hosting accounts that belong to whoever is submitting this, and I didn't
 want to ask for or handle those credentials. Everything needed to deploy it
 is in the repo:
@@ -141,7 +146,7 @@ is in the repo:
   to any container host (Render, Railway, Fly.io). Point `DATABASE_URL` at a
   Postgres instance that has the `pgvector` extension available (e.g. Neon,
   Supabase, or a Render/Railway Postgres add-on with `CREATE EXTENSION
-  vector` enabled) and set `OPENAI_API_KEY`, `JWT_SECRET`, `COOKIE_SECURE=true`,
+  vector` enabled) and set `GEMINI_API_KEY`, `JWT_SECRET`, `COOKIE_SECURE=true`,
   and `FRONTEND_ORIGIN` to the deployed frontend URL.
 - **Frontend**: `frontend/Dockerfile` (standalone Next.js build) or deploy
   directly to Vercel. Set `NEXT_PUBLIC_API_URL` to the deployed backend URL.
@@ -204,7 +209,7 @@ is in the repo:
   `[n]` markers were actually used); streaming is a nice-to-have UX
   improvement, not a correctness requirement.
 - **Rate limiting / abuse protection beyond basic input validation.** A real
-  product would rate-limit auth and chat endpoints and cap OpenAI spend per
+  product would rate-limit auth and chat endpoints and cap Gemini spend per
   user; left out to keep the review surface focused on the core RAG flow.
 - **Multi-document reasoning across very large corpora.** Retrieval is a
   flat top-8 nearest-neighbor search; it won't deliberately "read everything"
@@ -232,17 +237,20 @@ is in the repo:
    cosine search is simple and testable but is not state-of-the-art; very
    long or very short documents, or documents whose relevant content is
    spread across many non-adjacent sections, aren't modeled especially well.
-5. **Cost/availability depends entirely on the OpenAI API.** There's no
+5. **Cost/availability depends entirely on the Gemini API.** There's no
    caching of embeddings/answers and no fallback if the API is down or rate
-   limited; a user re-asking the same question re-spends tokens.
+   limited; a user re-asking the same question re-spends tokens. (The free
+   tier used by default also has lower rate limits than a paid tier, which
+   is the trade-off for not requiring billing setup.)
 6. **Not independently security-audited.** `npm audit` is clean for the
-   frontend; the backend has a small number of residual *moderate/low*
-   advisories in transitive dev-only tooling (Jest's dependency tree) and one
-   in `zod` pulled in transitively by the `openai` SDK (`openai` pins a zod
-   version that predates a recently published zod DoS advisory about
-   unbounded array validation) — not fixable here without the `openai`
-   package itself bumping its zod dependency, and not exploitable through any
-   schema in this codebase since no endpoint accepts unconstrained arrays.
+   frontend; the backend has a small number of residual *moderate* advisories
+   in transitive dev-only tooling (Jest's dependency tree) and one *high*
+   advisory directly in our own `zod` dependency (a recently published DoS
+   advisory about unbounded array validation, fixed only in zod's next major
+   version) — not exploitable through any schema in this codebase, since no
+   endpoint here accepts unconstrained arrays, but worth fixing properly
+   (bump to zod 4 and migrate its small breaking API changes) before this
+   went any further than a take-home.
 
 ## AI setup
 

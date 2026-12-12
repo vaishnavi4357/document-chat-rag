@@ -32,9 +32,10 @@ services:
       JWT_SECRET: ${JWT_SECRET:-please-change-this-dev-only-secret}
       JWT_EXPIRES_IN: 7d
       COOKIE_SECURE: 'false'
-      OPENAI_API_KEY: ${OPENAI_API_KEY}
-      OPENAI_CHAT_MODEL: ${OPENAI_CHAT_MODEL:-gpt-4o-mini}
-      OPENAI_EMBEDDING_MODEL: ${OPENAI_EMBEDDING_MODEL:-text-embedding-3-small}
+      GEMINI_API_KEY: ${GEMINI_API_KEY}
+      GEMINI_CHAT_MODEL: ${GEMINI_CHAT_MODEL:-gemini-4-hydrogen}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-001}
+      GEMINI_EMBEDDING_DIMENSIONS: ${GEMINI_EMBEDDING_DIMENSIONS:-768}
       UPLOAD_DIR: uploads
       MAX_UPLOAD_MB: 25
       FRONTEND_ORIGIN: http://localhost:3000

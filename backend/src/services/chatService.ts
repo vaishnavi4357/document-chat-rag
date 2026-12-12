@@ -1,6 +1,6 @@
 import { pool } from '../db/pool';
-import { openai } from './openaiClient';
-import { embedText, toVectorLiteral } from './embeddingService';
+import { genAI } from './geminiClient';
+import { embedQuery, toVectorLiteral } from './embeddingService';
 import { env } from '../config/env';
 import { HttpError } from '../utils/asyncHandler';
 
@@ -30,7 +30,7 @@ export interface ChatResult {
 }
 
 async function retrieveChunks(userId: string, question: string): Promise<RetrievedChunk[]> {
-  const queryVector = await embedText(question);
+  const queryVector = await embedQuery(question);
   const result = await pool.query<{
     id: string;
     content: string;
@@ -130,19 +130,16 @@ export async function answerQuestion(userId: string, conversationId: string | un
   }
 
   const contextBlock = buildContextBlock(chunks);
-  const completion = await openai.chat.completions.create({
-    model: env.OPENAI_CHAT_MODEL,
-    temperature: 0,
-    messages: [
-      { role: 'system', content: buildSystemPrompt() },
-      {
-        role: 'user',
-        content: `SOURCES:\n${contextBlock}\n\nQUESTION: ${trimmed}`,
-      },
-    ],
+  const interaction = await genAI.interactions.create({
+    model: env.GEMINI_CHAT_MODEL,
+    system_instruction: buildSystemPrompt(),
+    input: `SOURCES:\n${contextBlock}\n\nQUESTION: ${trimmed}`,
+    generation_config: {
+      temperature: 0,
+    },
   });
 
-  const answer = completion.choices[0]?.message?.content?.trim() ?? "I couldn't generate an answer.";
+  const answer = interaction.output_text?.trim() ?? "I couldn't generate an answer.";
   const usedMarkers = extractUsedMarkers(answer);
 
   const citations: Citation[] = chunks

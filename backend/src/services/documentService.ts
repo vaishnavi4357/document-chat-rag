@@ -2,7 +2,7 @@ import fs from 'fs/promises';
 import { pool } from '../db/pool';
 import { extractPdfPages } from './textExtraction';
 import { chunkPages, TextChunk } from './chunking';
-import { embedTexts, toVectorLiteral } from './embeddingService';
+import { embedDocumentChunks, toVectorLiteral } from './embeddingService';
 import { HttpError } from '../utils/asyncHandler';
 
 export interface DocumentRecord {
@@ -104,7 +104,7 @@ async function processDocument(documentId: string, mimeType: string, buffer: Buf
     throw new Error('No extractable text was found in this document.');
   }
 
-  const vectors = await embedTexts(chunks.map((c) => c.content));
+  const vectors = await embedDocumentChunks(chunks.map((c) => c.content));
 
   const client = await pool.connect();
   try {
